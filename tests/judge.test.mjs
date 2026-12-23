@@ -711,6 +711,7 @@ describe('judgeTurn', () => {
     ts: 1,
     payload: { lastAssistantMessage: text },
   })
+  const chunk = (text) => ({ kind: 'event', type: 'output_chunk', seq: 2, gen: 1, ts: 1, payload: { text } })
   const started = { kind: 'event', type: 'session_started', seq: 1, gen: 1, ts: 0, payload: {} }
   const want = { codeword: 'PINEAPPLE', nonce: 'n0nce1' }
 
@@ -720,11 +721,26 @@ describe('judgeTurn', () => {
     assert.equal(judgeTurn(events, want).ok, true)
   })
 
-  it('fails when the codeword is missing', () => {
-    const verdict = judgeTurn([started, completed('it returned pong:n0nce1')], want)
+  it('passes when the codeword came in a message before the tool call', () => {
+    const events = [started, chunk('The codeword is PINEAPPLE.'), completed('it returned pong:n0nce1')]
+
+    assert.equal(judgeTurn(events, want).ok, true)
+  })
+
+  it('fails when the codeword is missing and quotes what the model said', () => {
+    const verdict = judgeTurn([started, chunk('No codeword\nhere.'), completed('it returned pong:n0nce1')], want)
 
     assert.equal(verdict.ok, false)
     assert.match(verdict.detail, /PINEAPPLE/)
+    assert.match(verdict.detail, /No codeword\\nhere\./)
+    assert.match(verdict.detail, /it returned pong:n0nce1/)
+    assert.doesNotMatch(verdict.detail, /\n/)
+  })
+
+  it('ignores a codeword said after the first turn ended', () => {
+    const events = [started, completed('it returned pong:n0nce1'), chunk('PINEAPPLE')]
+
+    assert.equal(judgeTurn(events, want).ok, false)
   })
 
   it('fails when the pong nonce is missing or wrong', () => {
