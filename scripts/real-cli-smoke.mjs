@@ -533,13 +533,23 @@ function realModel(config, gateway) {
   return gateway ? (config.model ?? DEFAULT_MODEL) : DEFAULT_MODEL
 }
 
+/**
+ * What a session on the Kodizm gateway runs with. Kodizm turns the attribution header off for every such session
+ * (`CliAuthEnvBuilder::claudeGatewayEnv`), so the smoke has to as well. With it, the first system block is an
+ * `x-anthropic-billing-header:` line; an OpenRouter rung gets all blocks merged into one, and Anthropic drops a merged
+ * block that starts with that line, the system prompt included (code.claude.com/docs/en/llm-gateway-protocol).
+ */
+function gatewayVars(baseUrl) {
+  return baseUrl === undefined ? {} : { ANTHROPIC_BASE_URL: baseUrl, CLAUDE_CODE_ATTRIBUTION_HEADER: '0' }
+}
+
 function envFile(ingest, auth, baseUrl) {
   const vars = {
     KODIZM_LIVE_INGEST_URL: `${ingest.url}/live`,
     KODIZM_LIVE_TOKEN: LIVE_TOKEN,
     KODIZM_LIVE_GEN: '1',
     ...auth.vars,
-    ...(baseUrl === undefined ? {} : { ANTHROPIC_BASE_URL: baseUrl }),
+    ...gatewayVars(baseUrl),
   }
 
   return Object.entries(vars)
@@ -955,7 +965,7 @@ async function headlessCall(ctx, fixture, auth, prompt) {
     HOME: ctx.home,
     KODIZM_SMOKE_CANARY: fixture.canary,
     ...auth.vars,
-    ...(auth.gateway && ctx.config.baseUrl !== undefined ? { ANTHROPIC_BASE_URL: ctx.config.baseUrl } : {}),
+    ...gatewayVars(auth.gateway ? ctx.config.baseUrl : undefined),
   })
   // A refused tool can end the run non-zero; the stream is still the evidence, so the exit code is not judged.
   const { stdout } = await run(ctx.config.claudeBin, argv, { env, cwd: fixture.repo, timeoutMs: HEADLESS_TIMEOUT_MS })

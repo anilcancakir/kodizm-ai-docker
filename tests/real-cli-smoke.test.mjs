@@ -27,6 +27,7 @@ const ALLOWED_CLI_ENV = new Set([
   'ANTHROPIC_API_KEY',
   'CLAUDE_CODE_OAUTH_TOKEN',
   'ANTHROPIC_BASE_URL',
+  'CLAUDE_CODE_ATTRIBUTION_HEADER',
   'KODIZM_SMOKE_CANARY',
 ])
 
@@ -321,11 +322,13 @@ describe('real-cli-smoke', () => {
 
     for (const { args, env: seen } of oauth) {
       assert.equal(seen.ANTHROPIC_BASE_URL, undefined)
+      assert.equal(seen.CLAUDE_CODE_ATTRIBUTION_HEADER, undefined)
       assert.equal(args[args.indexOf('--model') + 1], 'haiku')
     }
 
     for (const { args, env: seen } of apiKey) {
       assert.equal(seen.ANTHROPIC_BASE_URL, 'http://gateway.invalid')
+      assert.equal(seen.CLAUDE_CODE_ATTRIBUTION_HEADER, '0')
       assert.equal(args[args.indexOf('--model') + 1], 'gateway-model')
     }
   })
