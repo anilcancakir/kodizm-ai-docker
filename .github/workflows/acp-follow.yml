@@ -11,9 +11,9 @@ name: Follow acp release
 # workflow, hence the explicit dispatch.
 #
 # A release a person published by hand is not followed: it changes the bridge and needs Laravel deployed
-# first, so its pin moves by hand. The pin never moves backwards. While the newest finished build of main
-# is a failed one, every daily run starts it again, so a gate that failed for a passing reason (the paid smoke
-# depends on a model's answer) does not leave `:latest` behind the pin.
+# first, so its pin moves by hand. The pin never moves backwards. While main's head has no green build
+# and none is running, every daily run starts one, so a gate that failed for a passing reason (the paid smoke
+# depends on a model's answer) or a dispatch that got lost does not leave `:latest` behind the pin.
 on:
   schedule:
     - cron: '17 8 * * *'
@@ -74,12 +74,12 @@ jobs:
             changed=true
           fi
 
-          # `:latest` moves only on a green build, so a failed last build means it still lags the pin.
-          last="$(gh run list --workflow build.yml --branch main --status completed --limit 1 \
-            --json conclusion --jq '.[0].conclusion // empty')"
+          # `:latest` moves only on a green build of main's head; a build still queued or running gets its chance.
           retry=false
-          if [ "${changed}" = false ] && [ "${last}" = failure ]; then
-            retry=true
+          if [ "${changed}" = false ]; then
+            retry="$(gh run list --workflow build.yml --branch main --limit 1 --json status,conclusion,headSha \
+              | jq --arg head "$(git rev-parse HEAD)" \
+                '.[0] | .status == "completed" and (.conclusion != "success" or .headSha != $head)')"
           fi
 
           {
