@@ -10,6 +10,7 @@
 // { verdict, detail } because their answer is not a pass/fail.
 
 const TRIPLE = /^\d+\.\d+\.\d+$/
+const SAID_MAX = 1000
 const USAGE_REASONS = ['usage_limit', 'rate_limit', 'deadline']
 
 function verdict(problems, okDetail) {
@@ -349,6 +350,10 @@ export function judgeClaudeJson(state, { root, keySuffix }) {
   )
 }
 
+// The codeword proves that the system prompt file reached the model, so it counts in any message of the turn: a
+// model may answer it before its tool calls and leave it out of the last message. The pong nonce exists only after
+// the tool ran, so it is read from the last one. A failure quotes the turn, because the CI log holds nothing else
+// that tells a lost prompt from a reworded answer.
 export function judgeTurn(events, { codeword, nonce }) {
   const turn = firstEvent(events, 'turn_completed')
 
@@ -362,14 +367,25 @@ export function judgeTurn(events, { codeword, nonce }) {
     return { ok: false, detail: 'turn_completed carries no lastAssistantMessage string' }
   }
 
+  const said = [
+    ...events
+      .slice(0, events.indexOf(turn))
+      .filter((event) => event.type === 'output_chunk')
+      .map((event) => event.payload.text),
+    reply,
+  ].join('\n')
   const problems = []
 
-  if (!reply.includes(codeword)) {
-    problems.push(`reply lacks the codeword ${codeword}`)
+  if (!said.includes(codeword)) {
+    problems.push(`turn lacks the codeword ${codeword}`)
   }
 
   if (!reply.includes(`pong:${nonce}`)) {
     problems.push(`reply lacks pong:${nonce}`)
+  }
+
+  if (problems.length > 0) {
+    problems.push(`the model said ${JSON.stringify(said.slice(0, SAID_MAX))}`)
   }
 
   return verdict(problems, 'codeword and pong nonce present')

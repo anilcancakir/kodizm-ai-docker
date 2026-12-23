@@ -11,8 +11,9 @@ name: Follow acp release
 # workflow, hence the explicit dispatch.
 #
 # A release a person published by hand is not followed: it changes the bridge and needs Laravel deployed
-# first, so its pin moves by hand. The pin never moves backwards. A failed build is not retried on the
-# next day (the pin is then current): re-run build.yml on main once the cause is fixed.
+# first, so its pin moves by hand. The pin never moves backwards. While main's head has no green build
+# and none is running, every daily run starts one, so a gate that failed for a passing reason (the paid smoke
+# depends on a model's answer) or a dispatch that got lost does not leave `:latest` behind the pin.
 on:
   schedule:
     - cron: '17 8 * * *'
@@ -73,7 +74,16 @@ jobs:
             changed=true
           fi
 
+          # `:latest` moves only on a green build of main's head; a build still queued or running gets its chance.
+          retry=false
+          if [ "${changed}" = false ]; then
+            retry="$(gh run list --workflow build.yml --branch main --limit 1 --json status,conclusion,headSha \
+              | jq --arg head "$(git rev-parse HEAD)" \
+                '.[0] | .status == "completed" and (.conclusion != "success" or .headSha != $head)')"
+          fi
+
           {
+            echo "retry=${retry}"
             echo "pinned=${pinned}"
             echo "latest=${latest}"
             echo "sdk=${sdk}"
@@ -82,10 +92,9 @@ jobs:
             echo "changed=${changed}"
           } | tee -a "${GITHUB_OUTPUT}"
 
-      - name: Move the pin and start the build
+      - name: Move the pin
         if: steps.resolve.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
           LATEST: ${{ steps.resolve.outputs.latest }}
           SDK: ${{ steps.resolve.outputs.sdk }}
           CLI: ${{ steps.resolve.outputs.cli }}
@@ -97,7 +106,14 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -am "chore(deps): bump @kodizm/acp to ${LATEST}" -m "Installs Claude Code ${CLI} (SDK ${SDK})."
           git push origin HEAD:main
+          echo "Bumped @kodizm/acp to ${LATEST} (Claude Code ${CLI})." >> "${GITHUB_STEP_SUMMARY}"
 
+      - name: Build and wait
+        if: steps.resolve.outputs.changed == 'true' || steps.resolve.outputs.retry == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
           started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           gh workflow run build.yml --ref main
 
@@ -113,11 +129,11 @@ jobs:
             exit 1
           fi
 
-          echo "Bumped @kodizm/acp to ${LATEST} (Claude Code ${CLI}); watching build run ${run_id}." | tee -a "${GITHUB_STEP_SUMMARY}"
+          echo "Watching build run ${run_id}." | tee -a "${GITHUB_STEP_SUMMARY}"
           gh run watch "${run_id}" --exit-status --interval 60
 
       - name: Report when nothing changes
-        if: steps.resolve.outputs.changed != 'true'
+        if: steps.resolve.outputs.changed != 'true' && steps.resolve.outputs.retry != 'true'
         env:
           PINNED: ${{ steps.resolve.outputs.pinned }}
           LATEST: ${{ steps.resolve.outputs.latest }}
