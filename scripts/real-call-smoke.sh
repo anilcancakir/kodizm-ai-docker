@@ -11,9 +11,10 @@ set -euo pipefail
 
 : "${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY is required for the real call}"
 
-# A leaked subscription token or remote flag would silently switch the auth path.
+# A leaked subscription token or remote flag would silently switch the auth path. The attribution header is off as in
+# every Kodizm gateway session (gatewayVars in real-cli-smoke.mjs has the reason).
 result="$(
-  env -u CLAUDE_CODE_REMOTE -u CLAUDE_CODE_OAUTH_TOKEN \
+  env -u CLAUDE_CODE_REMOTE -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_ATTRIBUTION_HEADER=0 \
     claude -p 'Reply with the single word: ok' --model "${SMOKE_MODEL:-haiku}" --output-format json
 )"
 
